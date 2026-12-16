@@ -122,6 +122,10 @@ export const recoveryCompleteSchema = z.object({
   newKdfIterations: z.number().int().min(100_000).max(5_000_000),
   newEncryptedVaultKey: base64String(32, 256),
   newVaultKeyIv: base64String(12, 32),
+  newRecoveryAuthSecret: base64String(32, 128),
+  newRecoverySalt: base64String(16, 64),
+  newRecoveryEncryptedVaultKey: base64String(32, 256),
+  newRecoveryVaultKeyIv: base64String(12, 32),
 });
 
 export const createProjectSchema = z.object({

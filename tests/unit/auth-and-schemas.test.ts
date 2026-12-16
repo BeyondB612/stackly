@@ -1,8 +1,11 @@
+import type { NextRequest } from 'next/server';
 import { describe, expect, it } from 'vitest';
+import { getClientIp } from '@/lib/api/guard';
 import {
   generateFakePreloginSalt,
   hashAuthSecret,
   verifyAuthSecret,
+  verifyAuthSecretConstantTime,
 } from '@/lib/auth/password';
 import { serviceUrlSchema, tagsSchema } from '@/lib/domain/schemas';
 
@@ -12,6 +15,34 @@ describe('server auth primitives', () => {
     expect(hash.startsWith('scrypt$')).toBe(true);
     expect(await verifyAuthSecret('clientDerivedAuthSecretBase64Value==', hash)).toBe(true);
     expect(await verifyAuthSecret('wrongSecretValue==', hash)).toBe(false);
+    expect(await verifyAuthSecretConstantTime('anySecret==', null)).toBe(false);
+    expect(await verifyAuthSecretConstantTime('clientDerivedAuthSecretBase64Value==', hash)).toBe(
+      true,
+    );
+  });
+
+  it('ignores spoofed X-Forwarded-For when TRUSTED_PROXY_HOPS is 0 and selects rightmost untrusted hop when configured', () => {
+    const req = {
+      headers: new Headers({
+        'x-forwarded-for': '1.2.3.4, 198.51.100.7, 10.0.0.1',
+        'x-real-ip': '5.6.7.8',
+      }),
+    } as unknown as NextRequest;
+
+    const prev = process.env.TRUSTED_PROXY_HOPS;
+    try {
+      delete process.env.TRUSTED_PROXY_HOPS;
+      expect(getClientIp(req)).toBe('direct');
+
+      process.env.TRUSTED_PROXY_HOPS = '1';
+      expect(getClientIp(req)).toBe('10.0.0.1');
+
+      process.env.TRUSTED_PROXY_HOPS = '2';
+      expect(getClientIp(req)).toBe('198.51.100.7');
+    } finally {
+      if (prev === undefined) delete process.env.TRUSTED_PROXY_HOPS;
+      else process.env.TRUSTED_PROXY_HOPS = prev;
+    }
   });
 
   it('produces deterministic anti-enumeration prelogin salts', () => {

@@ -28,11 +28,43 @@ export interface GuardFailure {
 }
 
 export function getClientIp(request: NextRequest): string {
-  const forwarded = request.headers.get('x-forwarded-for');
-  if (forwarded) {
-    return forwarded.split(',')[0].trim();
+  const trustedHops = Number.parseInt(process.env.TRUSTED_PROXY_HOPS || '0', 10);
+  if (Number.isFinite(trustedHops) && trustedHops > 0) {
+    const forwarded = request.headers.get('x-forwarded-for');
+    if (forwarded) {
+      const parts = forwarded
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (parts.length > 0) {
+        const index = Math.max(0, parts.length - trustedHops);
+        return parts[index];
+      }
+    }
+    const realIp = request.headers.get('x-real-ip')?.trim();
+    if (realIp) return realIp;
   }
-  return request.headers.get('x-real-ip')?.trim() || '127.0.0.1';
+  return 'direct';
+}
+
+export function checkEmailRateLimit(
+  scope: string,
+  email: string,
+  maxRequests: number,
+  windowMs: number,
+): NextResponse | null {
+  const normalized = email.trim().toLowerCase();
+  const rl = checkRateLimit(`${scope}:email:${normalized}`, maxRequests, windowMs);
+  if (!rl.allowed) {
+    const res = jsonError(
+      429,
+      'RATE_LIMITED',
+      `Too many requests for this account. Try again in ${rl.retryAfterSeconds}s.`,
+    );
+    res.headers.set('Retry-After', String(rl.retryAfterSeconds));
+    return res;
+  }
+  return null;
 }
 
 function isSameOrigin(request: NextRequest): boolean {

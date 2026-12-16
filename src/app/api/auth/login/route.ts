@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { guardRoute } from '@/lib/api/guard';
+import { checkEmailRateLimit, guardRoute } from '@/lib/api/guard';
 import { handleRouteError, jsonError } from '@/lib/api/errors';
-import { verifyAuthSecret } from '@/lib/auth/password';
+import { verifyAuthSecretConstantTime } from '@/lib/auth/password';
 import {
   generateSessionToken,
   getSessionExpiryIso,
@@ -22,15 +22,14 @@ export async function POST(request: NextRequest) {
     if (!guard.ok) return guard.response;
 
     const body = loginSchema.parse(await request.json());
+    const emailLimited = checkEmailRateLimit('auth:login', body.email, 10, 60_000);
+    if (emailLimited) return emailLimited;
+
     const storage = await getStorage();
     const user = await storage.findUserByEmail(body.email);
 
-    if (!user) {
-      return jsonError(401, 'INVALID_CREDENTIALS', 'Invalid email or master passphrase');
-    }
-
-    const valid = await verifyAuthSecret(body.authSecret, user.passwordHash);
-    if (!valid) {
+    const valid = await verifyAuthSecretConstantTime(body.authSecret, user?.passwordHash);
+    if (!user || !valid) {
       return jsonError(401, 'INVALID_CREDENTIALS', 'Invalid email or master passphrase');
     }
 

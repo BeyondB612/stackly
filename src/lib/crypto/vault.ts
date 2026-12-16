@@ -361,6 +361,11 @@ export async function recoverVaultWithCode(
   newKdfIterations: number;
   newEncryptedVaultKey: string;
   newVaultKeyIv: string;
+  newRecoveryCode: string;
+  newRecoveryAuthSecret: string;
+  newRecoverySalt: string;
+  newRecoveryEncryptedVaultKey: string;
+  newRecoveryVaultKeyIv: string;
   vaultKey: CryptoKey;
 }> {
   const subtle = getSubtle();
@@ -393,6 +398,17 @@ export async function recoverVaultWithCode(
   const newEncryptedVaultKey = bytesToBase64(new Uint8Array(wrapped));
   const newVaultKeyIv = bytesToBase64(newVaultKeyIvBytes);
 
+  // Rotate the Recovery Code atomically so the consumed code cannot be replayed
+  const newRecoveryCode = generateRecoveryCode();
+  const newRecoverySalt = generateSaltBase64(16);
+  const { recoveryAuthSecret: newRecoveryAuthSecret, recoveryKek: newRecoveryKek } =
+    await deriveKeysFromRecoveryCode(newRecoveryCode, newRecoverySalt, newIterations);
+  const newRecoveryIvBytes = randomBytes(12);
+  const newRecoveryWrapped = await subtle.wrapKey('raw', extractableDek, newRecoveryKek, {
+    name: 'AES-GCM',
+    iv: newRecoveryIvBytes,
+  });
+
   const vaultKey = await unwrapVaultKey(newKek, newEncryptedVaultKey, newVaultKeyIv, false);
 
   return {
@@ -402,6 +418,11 @@ export async function recoverVaultWithCode(
     newKdfIterations: newIterations,
     newEncryptedVaultKey,
     newVaultKeyIv,
+    newRecoveryCode,
+    newRecoveryAuthSecret,
+    newRecoverySalt,
+    newRecoveryEncryptedVaultKey: bytesToBase64(new Uint8Array(newRecoveryWrapped)),
+    newRecoveryVaultKeyIv: bytesToBase64(newRecoveryIvBytes),
     vaultKey,
   };
 }

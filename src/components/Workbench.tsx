@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import {
+  Github,
   KeyRound,
   Layers,
   LifeBuoy,
@@ -286,6 +287,26 @@ export function Workbench() {
           <span className="hidden rounded border border-hairline-strong bg-raised px-1.5 py-0.5 font-mono text-[10px] text-fg-muted sm:inline">
             workbench
           </span>
+          <a
+            href="https://github.com/BeyondB612/stackly"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Stackly on GitHub (opens in a new tab)"
+            title="Stackly on GitHub"
+            className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-raised hover:text-fg-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+          >
+            <Github className="h-4 w-4" strokeWidth={1.5} />
+          </a>
+          <a
+            href="https://x.com/danni8c"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="X account (opens in a new tab)"
+            title="X account"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md font-semibold text-fg-muted transition-colors hover:bg-raised hover:text-fg-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+          >
+            X
+          </a>
         </div>
 
         <div className="flex items-center gap-1.5">

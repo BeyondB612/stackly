@@ -3,12 +3,23 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, ArrowRight, KeyRound, Layers, LifeBuoy, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Copy,
+  Download,
+  KeyRound,
+  Layers,
+  LifeBuoy,
+  ShieldCheck,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { useVault } from '@/components/vault/vault-context';
 import { apiFetch } from '@/lib/api/client';
+import { downloadEmergencyKitPdf } from '@/lib/crypto/emergency-kit-pdf';
 import {
   deriveKeysFromRecoveryCode,
   recoverVaultWithCode,
@@ -26,6 +37,13 @@ export function RecoverForm() {
   const [confirmPassphrase, setConfirmPassphrase] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [rotatedKit, setRotatedKit] = useState<{
+    email: string;
+    recoveryCode: string;
+    createdAt: string;
+  } | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [savedConfirmed, setSavedConfirmed] = useState(false);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -71,7 +89,7 @@ export function RecoverForm() {
         }),
       });
 
-      // Step 3: Unwrap existing DEK with recovery code & re-wrap under new master passphrase
+      // Step 3: Unwrap existing DEK with recovery code, re-wrap under new passphrase & rotate recovery code
       const recovered = await recoverVaultWithCode(
         recoveryCode,
         pre.recoverySalt,
@@ -81,7 +99,7 @@ export function RecoverForm() {
         newPassphrase,
       );
 
-      // Step 4: Atomically persist re-wrapped DEK, revoke old sessions, and sign in
+      // Step 4: Atomically persist re-wrapped DEK + rotated recovery bundle, revoke old sessions, and sign in
       const completed = await apiFetch<{ user: PublicUser; vault: VaultParams }>(
         '/api/auth/recovery/complete',
         {
@@ -94,12 +112,20 @@ export function RecoverForm() {
             newKdfIterations: recovered.newKdfIterations,
             newEncryptedVaultKey: recovered.newEncryptedVaultKey,
             newVaultKeyIv: recovered.newVaultKeyIv,
+            newRecoveryAuthSecret: recovered.newRecoveryAuthSecret,
+            newRecoverySalt: recovered.newRecoverySalt,
+            newRecoveryEncryptedVaultKey: recovered.newRecoveryEncryptedVaultKey,
+            newRecoveryVaultKeyIv: recovered.newRecoveryVaultKeyIv,
           }),
         },
       );
 
       setSessionData(completed.user, completed.vault, recovered.vaultKey);
-      router.push('/');
+      setRotatedKit({
+        email: completed.user.email,
+        recoveryCode: recovered.newRecoveryCode,
+        createdAt: new Date().toISOString().slice(0, 10),
+      });
     } catch (err) {
       setError(
         err instanceof Error
@@ -109,6 +135,27 @@ export function RecoverForm() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleCopyRotatedCode() {
+    if (!rotatedKit) return;
+    try {
+      await navigator.clipboard.writeText(rotatedKit.recoveryCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // Clipboard may be unavailable in non-interactive contexts
+    }
+  }
+
+  function handleDownloadRotatedPdf() {
+    if (!rotatedKit) return;
+    downloadEmergencyKitPdf({
+      email: rotatedKit.email,
+      recoveryCode: rotatedKit.recoveryCode,
+      createdAt: rotatedKit.createdAt,
+      serverUrl: typeof window !== 'undefined' ? window.location.origin : '',
+    });
   }
 
   return (
@@ -164,7 +211,78 @@ export function RecoverForm() {
 
       {/* Right form card */}
       <div className="flex flex-1 items-center justify-center p-6">
-        <div className="w-full max-w-sm rounded-xl border border-hairline-strong bg-raised p-6 shadow-xl">
+        {rotatedKit ? (
+          <div className="w-full max-w-md rounded-xl border border-hairline-strong bg-raised p-6 shadow-xl">
+            <div className="mb-4 flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-brand-tint/30 bg-brand-tint/10 text-brand">
+                <LifeBuoy className="h-4 w-4" strokeWidth={1.75} />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold tracking-tight text-fg-bright">
+                  Save Your New Emergency Kit
+                </h2>
+                <p className="text-xs text-fg-muted">
+                  Your previous Recovery Code has been invalidated.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div className="rounded-lg border border-brand-tint/30 bg-brand-tint/10 p-3.5">
+                <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-brand">
+                  New 24-Character Recovery Code
+                </div>
+                <div
+                  data-testid="recovery-code-display"
+                  className="select-all font-mono text-sm font-semibold tracking-wider text-fg-bright"
+                >
+                  {rotatedKit.recoveryCode}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Button type="button" variant="secondary" onClick={handleCopyRotatedCode}>
+                  {copiedCode ? (
+                    <Check className="h-3.5 w-3.5 text-success" strokeWidth={1.75} />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  )}
+                  {copiedCode ? 'Copied' : 'Copy Code'}
+                </Button>
+                <Button type="button" variant="primary" onClick={handleDownloadRotatedPdf}>
+                  <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  Download Emergency Kit PDF
+                </Button>
+              </div>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-hairline bg-surface/60 p-3 text-xs text-fg-secondary">
+                <input
+                  type="checkbox"
+                  checked={savedConfirmed}
+                  onChange={(e) => setSavedConfirmed(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 accent-[var(--accent)]"
+                />
+                <span>
+                  I have saved my new 24-character Recovery Code or Emergency Kit PDF in a safe
+                  place.
+                </span>
+              </label>
+
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                className="w-full"
+                disabled={!savedConfirmed}
+                onClick={() => router.push('/')}
+              >
+                Continue to Workbench
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="w-full max-w-sm rounded-xl border border-hairline-strong bg-raised p-6 shadow-xl">
           <div className="mb-5 space-y-1.5">
             <div className="mb-3 flex items-center gap-2 lg:hidden">
               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-solid text-white">
@@ -267,6 +385,7 @@ export function RecoverForm() {
             </Link>
           </p>
         </div>
+        )}
       </div>
     </div>
   );

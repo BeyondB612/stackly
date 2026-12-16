@@ -1,7 +1,14 @@
+import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { guardRoute } from '@/lib/api/guard';
 import { handleRouteError, jsonError } from '@/lib/api/errors';
 import { hashAuthSecret, verifyAuthSecret } from '@/lib/auth/password';
+import {
+  generateSessionToken,
+  getSessionExpiryIso,
+  hashSessionToken,
+  setSessionCookie,
+} from '@/lib/auth/session';
 import { rotateVaultKeySchema } from '@/lib/domain/schemas';
 import { getStorage } from '@/lib/storage';
 import { toPublicUser, toVaultParams } from '@/lib/storage/types';
@@ -36,11 +43,22 @@ export async function PATCH(request: NextRequest) {
       return jsonError(404, 'NOT_FOUND', 'User not found');
     }
 
+    // Revoke all previous sessions on passphrase rotation and issue a fresh session cookie
+    await storage.deleteSessionsByUserId(user.id);
+    const token = generateSessionToken();
+    await storage.createSession({
+      id: crypto.randomUUID(),
+      userId: user.id,
+      tokenHash: hashSessionToken(token),
+      expiresAt: getSessionExpiryIso(),
+    });
+
     const response = NextResponse.json({
       user: toPublicUser(updated),
       vault: toVaultParams(updated),
     });
     response.headers.set('Cache-Control', 'no-store');
+    setSessionCookie(response, token);
     return response;
   } catch (err) {
     return handleRouteError(err);

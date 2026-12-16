@@ -34,6 +34,20 @@ npm run dev
 
 Open `http://localhost:3000` (use HTTPS when deploying to a VPS/Azure VM — WebCrypto requires a secure context).
 
+## Deployment & Reverse Proxy Configuration
+
+When deploying to a VPS or VM, configure `.env`:
+
+- **`PRELOGIN_SALT_SECRET`**: Set a persistent random 32-byte hex string (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) so anti-enumeration fake salts stay consistent across restarts.
+- **`TRUSTED_PROXY_HOPS`**: Number of trusted reverse proxies in front of Stackly that append to `X-Forwarded-For` (used for rate limiting without allowing IP spoofing):
+
+| Deployment Topology | `TRUSTED_PROXY_HOPS` | Notes |
+| --- | --- | --- |
+| Local dev / direct exposure | `0` *(default)* | Ignores `X-Forwarded-For` completely |
+| VPS + domain with Nginx / Caddy / Traefik | `1` | `Browser → Reverse Proxy → Stackly` (bind Stackly to `127.0.0.1`) |
+| VM + Cloudflare Tunnel directly to Stackly | `1` | `Browser → Cloudflare → cloudflared → Stackly` |
+| VPS + Cloudflare proxy + Nginx / Caddy | `2` | `Browser → Cloudflare → Reverse Proxy → Stackly` |
+
 ## Scripts
 
 ```bash

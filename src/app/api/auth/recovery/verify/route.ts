@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { guardRoute } from '@/lib/api/guard';
+import { checkEmailRateLimit, guardRoute } from '@/lib/api/guard';
 import { handleRouteError, jsonError } from '@/lib/api/errors';
-import { verifyAuthSecret } from '@/lib/auth/password';
+import { verifyAuthSecretConstantTime } from '@/lib/auth/password';
 import { recoveryVerifySchema } from '@/lib/domain/schemas';
 import { getStorage } from '@/lib/storage';
 
@@ -14,24 +14,20 @@ export async function POST(request: NextRequest) {
     if (!guard.ok) return guard.response;
 
     const body = recoveryVerifySchema.parse(await request.json());
+    const emailLimited = checkEmailRateLimit('auth:recovery:verify', body.email, 8, 60_000);
+    if (emailLimited) return emailLimited;
+
     const storage = await getStorage();
     const user = await storage.findUserByEmail(body.email);
 
-    if (
-      !user ||
-      !user.recoveryAuthHash ||
-      !user.recoveryEncryptedVaultKey ||
-      !user.recoveryVaultKeyIv
-    ) {
-      return jsonError(
-        401,
-        'INVALID_RECOVERY_CODE',
-        'Invalid email or recovery code, or recovery is not configured for this account',
-      );
-    }
-
-    const valid = await verifyAuthSecret(body.recoveryAuthSecret, user.recoveryAuthHash);
-    if (!valid) {
+    const hasRecovery = Boolean(
+      user?.recoveryAuthHash && user.recoveryEncryptedVaultKey && user.recoveryVaultKeyIv,
+    );
+    const valid = await verifyAuthSecretConstantTime(
+      body.recoveryAuthSecret,
+      hasRecovery ? user!.recoveryAuthHash : null,
+    );
+    if (!hasRecovery || !valid || !user) {
       return jsonError(
         401,
         'INVALID_RECOVERY_CODE',

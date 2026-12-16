@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { guardRoute } from '@/lib/api/guard';
+import { checkEmailRateLimit, guardRoute } from '@/lib/api/guard';
 import { handleRouteError, jsonError } from '@/lib/api/errors';
-import { hashAuthSecret, verifyAuthSecret } from '@/lib/auth/password';
+import { hashAuthSecret, verifyAuthSecretConstantTime } from '@/lib/auth/password';
 import {
   generateSessionToken,
   getSessionExpiryIso,
@@ -22,25 +22,43 @@ export async function POST(request: NextRequest) {
     if (!guard.ok) return guard.response;
 
     const body = recoveryCompleteSchema.parse(await request.json());
+    const emailLimited = checkEmailRateLimit('auth:recovery:complete', body.email, 8, 60_000);
+    if (emailLimited) return emailLimited;
+
     const storage = await getStorage();
     const user = await storage.findUserByEmail(body.email);
 
-    if (!user || !user.recoveryAuthHash) {
+    const valid = await verifyAuthSecretConstantTime(
+      body.recoveryAuthSecret,
+      user?.recoveryAuthHash,
+    );
+    if (!user || !valid) {
       return jsonError(401, 'INVALID_RECOVERY_CODE', 'Invalid email or recovery code');
     }
 
-    const valid = await verifyAuthSecret(body.recoveryAuthSecret, user.recoveryAuthHash);
-    if (!valid) {
-      return jsonError(401, 'INVALID_RECOVERY_CODE', 'Invalid email or recovery code');
-    }
+    const [newPasswordHash, newRecoveryAuthHash] = await Promise.all([
+      hashAuthSecret(body.newAuthSecret),
+      hashAuthSecret(body.newRecoveryAuthSecret),
+    ]);
 
-    const newPasswordHash = await hashAuthSecret(body.newAuthSecret);
-    const updated = await storage.updateUserVault(user.id, {
+    const vaultUpdated = await storage.updateUserVault(user.id, {
       passwordHash: newPasswordHash,
       kdfSalt: body.newKdfSalt,
       kdfIterations: body.newKdfIterations,
       encryptedVaultKey: body.newEncryptedVaultKey,
       vaultKeyIv: body.newVaultKeyIv,
+    });
+
+    if (!vaultUpdated) {
+      return jsonError(404, 'NOT_FOUND', 'User not found');
+    }
+
+    // Rotate stored recovery credentials immediately so the consumed code cannot be replayed
+    const updated = await storage.updateUserRecovery(user.id, {
+      recoveryAuthHash: newRecoveryAuthHash,
+      recoverySalt: body.newRecoverySalt,
+      recoveryEncryptedVaultKey: body.newRecoveryEncryptedVaultKey,
+      recoveryVaultKeyIv: body.newRecoveryVaultKeyIv,
     });
 
     if (!updated) {

@@ -343,6 +343,23 @@ async function run() {
     await page.locator('#recover-code').fill(recoveryCode);
     await page.getByRole('button', { name: /Recover Vault & Reset Passphrase/i }).click();
 
+    // Wait for rotated Emergency Kit screen (consumed recovery code is invalidated automatically)
+    const postRecoverCodeEl = page.locator('[data-testid="recovery-code-display"]');
+    await postRecoverCodeEl.waitFor({ timeout: 20_000 });
+    const postRecoverCode = (await postRecoverCodeEl.textContent())?.trim() ?? '';
+    assert.match(
+      postRecoverCode,
+      /^[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){5}$/,
+      `Expected valid post-recovery rotated code, got "${postRecoverCode}"`,
+    );
+    assert.notEqual(
+      postRecoverCode,
+      recoveryCode,
+      'Expected post-recovery rotated code to differ from consumed code',
+    );
+    await page.locator('input[type="checkbox"]').check();
+    await page.getByRole('button', { name: /Continue to Workbench/i }).click();
+
     await page.waitForURL(`${BASE}/`, { timeout: 20_000 });
     await page.getByText('Unlocked').waitFor({ timeout: 10_000 });
     await page.getByText('Resend Production').first().click();
@@ -365,7 +382,7 @@ async function run() {
       /^[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){5}$/,
       `Expected valid rotated recovery code, got "${rotatedCode}"`,
     );
-    assert.notEqual(rotatedCode, recoveryCode, 'Expected rotated recovery code to differ from old code');
+    assert.notEqual(rotatedCode, postRecoverCode, 'Expected rotated recovery code to differ from old code');
 
     const [rotatedPdf] = await Promise.all([
       page.waitForEvent('download'),
@@ -385,7 +402,7 @@ async function run() {
 
     const finalPassphrase = 'final-rotated-passphrase-2026!';
     await page.locator('#recover-email').fill(USER.email);
-    await page.locator('#recover-code').fill(recoveryCode);
+    await page.locator('#recover-code').fill(postRecoverCode);
     await page.locator('#recover-new-pass').fill(finalPassphrase);
     await page.locator('#recover-confirm-pass').fill(finalPassphrase);
     await page.getByRole('button', { name: /Recover Vault & Reset Passphrase/i }).click();
@@ -393,6 +410,9 @@ async function run() {
 
     await page.locator('#recover-code').fill(rotatedCode);
     await page.getByRole('button', { name: /Recover Vault & Reset Passphrase/i }).click();
+    await page.locator('[data-testid="recovery-code-display"]').waitFor({ timeout: 20_000 });
+    await page.locator('input[type="checkbox"]').check();
+    await page.getByRole('button', { name: /Continue to Workbench/i }).click();
     await page.waitForURL(`${BASE}/`, { timeout: 20_000 });
     await page.getByText('Unlocked').waitFor({ timeout: 10_000 });
     await page.getByText('Stripe Billing').first().click();
