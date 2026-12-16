@@ -1,0 +1,39 @@
+@import "tailwindcss";
+@import "../styles/theme.css";
+
+@layer base {
+  * {
+    border-color: var(--stackly-hairline);
+  }
+
+  html,
+  body {
+    height: 100%;
+    background-color: var(--stackly-canvas);
+    color: var(--stackly-fg);
+    font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  /* Subtle workbench scrollbars */
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--stackly-scrollbar);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--stackly-scrollbar-hover);
+  }
+}

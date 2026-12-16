@@ -1,0 +1,168 @@
+/*
+ * Stackly semantic theme layer — light (:root) and dark (.dark).
+ * Two ramps, one contract:
+ *   surface: canvas -> sunken -> surface -> raised -> overlay
+ *   text:    fg-bright -> fg -> fg-secondary -> fg-tertiary -> fg-muted -> fg-subtle
+ */
+
+:root {
+  /* Surfaces (light) */
+  --stackly-canvas: #f4f4f5;
+  --stackly-sunken: #ededf0;
+  --stackly-surface: #fafafa;
+  --stackly-raised: #ffffff;
+  --stackly-overlay: #ffffff;
+  --stackly-panel: rgb(255 255 255 / 0.72);
+
+  /* Borders & edges */
+  --stackly-hairline: rgb(9 9 11 / 0.08);
+  --stackly-hairline-strong: rgb(9 9 11 / 0.14);
+  --stackly-edge: rgb(9 9 11 / 0.22);
+  --stackly-edge-hover: rgb(9 9 11 / 0.36);
+
+  /* Interactive fills */
+  --stackly-fill-subtle: rgb(9 9 11 / 0.025);
+  --stackly-fill: rgb(9 9 11 / 0.05);
+  --stackly-fill-strong: rgb(9 9 11 / 0.09);
+
+  /* Scrollbar */
+  --stackly-scrollbar: #d4d4d8;
+  --stackly-scrollbar-hover: #a1a1aa;
+
+  /* Text ramp */
+  --stackly-fg-bright: #09090b;
+  --stackly-fg: #18181b;
+  --stackly-fg-secondary: #27272a;
+  --stackly-fg-tertiary: #3f3f46;
+  --stackly-fg-muted: #71717a;
+  --stackly-fg-subtle: #a1a1aa;
+  --stackly-fg-faint: #d4d4d8;
+
+  /* State accents */
+  --stackly-brand: #1447e6;
+  --stackly-brand-bright: #193cb8;
+  --stackly-brand-tint: #2b7fff;
+  --stackly-brand-solid: #155dfc;
+  --stackly-brand-solid-hover: #2b7fff;
+
+  --stackly-warning: #973c00;
+  --stackly-warning-bright: #7b3306;
+  --stackly-warning-tint: #fe9a00;
+  --stackly-warning-solid: #e17100;
+
+  --stackly-success: #006045;
+  --stackly-success-bright: #004f3b;
+  --stackly-success-tint: #00bc7d;
+  --stackly-success-solid: #009966;
+
+  --stackly-danger: #9f0712;
+  --stackly-danger-bright: #82181a;
+  --stackly-danger-tint: #fb2c36;
+  --stackly-danger-solid: #e7000b;
+}
+
+.dark {
+  /* Surfaces (dark-first workbench) */
+  --stackly-canvas: #050505;
+  --stackly-sunken: #080808;
+  --stackly-surface: #0a0a0a;
+  --stackly-raised: #0d0d0f;
+  --stackly-overlay: #141417;
+  --stackly-panel: rgb(24 24 27 / 0.55);
+
+  /* Borders & edges */
+  --stackly-hairline: rgb(255 255 255 / 0.06);
+  --stackly-hairline-strong: rgb(255 255 255 / 0.11);
+  --stackly-edge: rgb(255 255 255 / 0.16);
+  --stackly-edge-hover: rgb(255 255 255 / 0.28);
+
+  /* Interactive fills */
+  --stackly-fill-subtle: rgb(255 255 255 / 0.025);
+  --stackly-fill: rgb(255 255 255 / 0.055);
+  --stackly-fill-strong: rgb(255 255 255 / 0.1);
+
+  /* Scrollbar */
+  --stackly-scrollbar: #27272a;
+  --stackly-scrollbar-hover: #3f3f46;
+
+  /* Text ramp */
+  --stackly-fg-bright: #fafafa;
+  --stackly-fg: #e4e4e7;
+  --stackly-fg-secondary: #d4d4d8;
+  --stackly-fg-tertiary: #a1a1aa;
+  --stackly-fg-muted: #71717a;
+  --stackly-fg-subtle: #52525b;
+  --stackly-fg-faint: #27272a;
+
+  /* State accents */
+  --stackly-brand: #51a2ff;
+  --stackly-brand-bright: #8ec5ff;
+  --stackly-brand-tint: #2b7fff;
+  --stackly-brand-solid: #155dfc;
+  --stackly-brand-solid-hover: #2b7fff;
+
+  --stackly-warning: #ffb900;
+  --stackly-warning-bright: #ffd230;
+  --stackly-warning-tint: #fe9a00;
+  --stackly-warning-solid: #e17100;
+
+  --stackly-success: #00d492;
+  --stackly-success-bright: #5ee9b5;
+  --stackly-success-tint: #00bc7d;
+  --stackly-success-solid: #009966;
+
+  --stackly-danger: #ff6467;
+  --stackly-danger-bright: #ffa2a2;
+  --stackly-danger-tint: #fb2c36;
+  --stackly-danger-solid: #e7000b;
+}
+
+@theme inline {
+  --color-canvas: var(--stackly-canvas);
+  --color-sunken: var(--stackly-sunken);
+  --color-surface: var(--stackly-surface);
+  --color-raised: var(--stackly-raised);
+  --color-overlay: var(--stackly-overlay);
+  --color-panel: var(--stackly-panel);
+
+  --color-hairline: var(--stackly-hairline);
+  --color-hairline-strong: var(--stackly-hairline-strong);
+  --color-edge: var(--stackly-edge);
+  --color-edge-hover: var(--stackly-edge-hover);
+
+  --color-fill-subtle: var(--stackly-fill-subtle);
+  --color-fill: var(--stackly-fill);
+  --color-fill-strong: var(--stackly-fill-strong);
+
+  --color-fg-bright: var(--stackly-fg-bright);
+  --color-fg: var(--stackly-fg);
+  --color-fg-secondary: var(--stackly-fg-secondary);
+  --color-fg-tertiary: var(--stackly-fg-tertiary);
+  --color-fg-muted: var(--stackly-fg-muted);
+  --color-fg-subtle: var(--stackly-fg-subtle);
+  --color-fg-faint: var(--stackly-fg-faint);
+
+  --color-brand: var(--stackly-brand);
+  --color-brand-bright: var(--stackly-brand-bright);
+  --color-brand-tint: var(--stackly-brand-tint);
+  --color-brand-solid: var(--stackly-brand-solid);
+  --color-brand-solid-hover: var(--stackly-brand-solid-hover);
+
+  --color-warning: var(--stackly-warning);
+  --color-warning-bright: var(--stackly-warning-bright);
+  --color-warning-tint: var(--stackly-warning-tint);
+  --color-warning-solid: var(--stackly-warning-solid);
+
+  --color-success: var(--stackly-success);
+  --color-success-bright: var(--stackly-success-bright);
+  --color-success-tint: var(--stackly-success-tint);
+  --color-success-solid: var(--stackly-success-solid);
+
+  --color-danger: var(--stackly-danger);
+  --color-danger-bright: var(--stackly-danger-bright);
+  --color-danger-tint: var(--stackly-danger-tint);
+  --color-danger-solid: var(--stackly-danger-solid);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
