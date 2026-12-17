@@ -48,6 +48,28 @@ When deploying to a VPS or VM, configure `.env`:
 | VM + Cloudflare Tunnel directly to Stackly | `1` | `Browser → Cloudflare → cloudflared → Stackly` |
 | VPS + Cloudflare proxy + Nginx / Caddy | `2` | `Browser → Cloudflare → Reverse Proxy → Stackly` |
 
+### Docker
+
+```bash
+# Build the production image
+docker build -t stackly .
+
+# Run with persistent SQLite storage
+docker run -d --name stackly -p 127.0.0.1:3000:3000 \
+  -v stackly_data:/app/data \
+  -e PRELOGIN_SALT_SECRET="$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")" \
+  -e TRUSTED_PROXY_HOPS=1 \
+  stackly
+
+# Or run with PostgreSQL (creates the target DB & tables automatically if role has CREATEDB)
+docker run -d --name stackly -p 127.0.0.1:3000:3000 \
+  -e STORAGE_PROVIDER=postgres \
+  -e DATABASE_URL="postgresql://user:pass@host:5432/stackly" \
+  -e PRELOGIN_SALT_SECRET="$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")" \
+  -e TRUSTED_PROXY_HOPS=1 \
+  stackly
+```
+
 ## Scripts
 
 ```bash

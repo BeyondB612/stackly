@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, KeyRound, Layers, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Github, KeyRound, Layers, Lock, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -83,6 +83,26 @@ export function LoginForm() {
           <span className="rounded border border-hairline-strong bg-raised px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
             vault
           </span>
+          <a
+            href="https://github.com/BeyondB612/stackly"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Stackly on GitHub (opens in a new tab)"
+            title="Stackly on GitHub"
+            className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-raised hover:text-fg-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+          >
+            <Github className="h-4 w-4" strokeWidth={1.5} />
+          </a>
+          <a
+            href="https://x.com/danni8c"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="X account (opens in a new tab)"
+            title="X account"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md font-semibold text-fg-muted transition-colors hover:bg-raised hover:text-fg-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+          >
+            X
+          </a>
         </div>
 
         <div className="relative max-w-md space-y-6">
@@ -130,6 +150,26 @@ export function LoginForm() {
                 <Layers className="h-3.5 w-3.5" strokeWidth={1.75} />
               </div>
               <span className="text-sm font-semibold text-fg-bright">Stackly</span>
+              <a
+                href="https://github.com/BeyondB612/stackly"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Stackly on GitHub (opens in a new tab)"
+                title="Stackly on GitHub"
+                className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface hover:text-fg-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+              >
+                <Github className="h-4 w-4" strokeWidth={1.5} />
+              </a>
+              <a
+                href="https://x.com/danni8c"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="X account (opens in a new tab)"
+                title="X account"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md font-semibold text-fg-muted transition-colors hover:bg-surface hover:text-fg-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+              >
+                X
+              </a>
             </div>
             <h2 className="text-lg font-semibold tracking-tight text-fg-bright">
               Unlock your workbench
