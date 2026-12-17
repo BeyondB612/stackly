@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  parsePostgresDatabaseTarget,
+  quotePgIdentifier,
+} from '@/lib/storage/postgres-adapter';
 import { SqliteStorageAdapter } from '@/lib/storage/sqlite-adapter';
 
 describe('SqliteStorageAdapter integration', () => {
@@ -140,5 +144,18 @@ describe('SqliteStorageAdapter integration', () => {
       passwordIv: 'aXZfYWxpY2VfMTIz',
       cryptoVersion: 1,
     });
+  });
+
+  it('parses PostgreSQL target database and quotes identifiers safely for auto-creation', () => {
+    const target = parsePostgresDatabaseTarget(
+      'postgresql://user:pass@localhost:5432/stackly_prod?sslmode=require',
+    );
+    expect(target).toEqual({
+      dbName: 'stackly_prod',
+      adminConnectionString: 'postgresql://user:pass@localhost:5432/postgres?sslmode=require',
+    });
+    expect(parsePostgresDatabaseTarget('postgresql://user:pass@localhost:5432/postgres')).toBeNull();
+    expect(parsePostgresDatabaseTarget('postgresql://user:pass@localhost:5432/')).toBeNull();
+    expect(quotePgIdentifier('stackly"prod')).toBe('"stackly""prod"');
   });
 });

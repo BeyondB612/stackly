@@ -1,4 +1,4 @@
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 import type {
   AccountSecretRecord,
   CreateAccountInput,
@@ -89,14 +89,40 @@ function parseTags(raw: string): string[] {
   }
 }
 
+export function quotePgIdentifier(identifier: string): string {
+  return `"${identifier.replace(/"/g, '""')}"`;
+}
+
+export function parsePostgresDatabaseTarget(
+  connectionString: string,
+): { dbName: string; adminConnectionString: string } | null {
+  try {
+    const url = new URL(connectionString);
+    const dbName = decodeURIComponent(url.pathname.replace(/^\/+/, '')).trim();
+    if (!dbName || dbName === 'postgres' || dbName.includes('\0')) {
+      return null;
+    }
+    const adminUrl = new URL(connectionString);
+    adminUrl.pathname = '/postgres';
+    return {
+      dbName,
+      adminConnectionString: adminUrl.toString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export class PostgresStorageAdapter implements StorageAdapter {
   private pool: Pool;
+  private readonly connectionString: string;
 
   constructor(connectionString: string) {
+    this.connectionString = connectionString;
     this.pool = new Pool({ connectionString });
   }
 
-  async init(): Promise<void> {
+  private async runMigrations(): Promise<void> {
     const client = await this.pool.connect();
     try {
       for (const stmt of MIGRATION_STATEMENTS) {
@@ -104,6 +130,37 @@ export class PostgresStorageAdapter implements StorageAdapter {
       }
     } finally {
       client.release();
+    }
+  }
+
+  private async ensureDatabaseExists(): Promise<void> {
+    const target = parsePostgresDatabaseTarget(this.connectionString);
+    if (!target) {
+      throw new Error('Cannot auto-create PostgreSQL database: unable to parse target database name from DATABASE_URL.');
+    }
+
+    const adminClient = new Client({ connectionString: target.adminConnectionString });
+    await adminClient.connect();
+    try {
+      await adminClient.query(`CREATE DATABASE ${quotePgIdentifier(target.dbName)}`);
+    } catch (err) {
+      const pgErr = err as { code?: string };
+      // 42P04 = duplicate_database (created concurrently by another instance)
+      if (pgErr?.code !== '42P04') throw err;
+    } finally {
+      await adminClient.end();
+    }
+  }
+
+  async init(): Promise<void> {
+    try {
+      await this.runMigrations();
+    } catch (err) {
+      const pgErr = err as { code?: string };
+      // 3D000 = invalid_catalog_name (target database does not exist yet)
+      if (pgErr?.code !== '3D000') throw err;
+      await this.ensureDatabaseExists();
+      await this.runMigrations();
     }
   }
 
