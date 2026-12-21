@@ -20,10 +20,28 @@ export function useProjects() {
   }, []);
 
   const createProject = useCallback(
-    async (input: { name: string; description: string; color: ProjectColorId }) => {
+    async (input: {
+      name: string;
+      description: string;
+      color: ProjectColorId;
+      encryptedProjectKey?: string;
+      projectKeyIv?: string;
+    }) => {
       const res = await apiFetch<{ project: ProjectRecord }>('/api/projects', {
         method: 'POST',
         body: JSON.stringify(input),
+      });
+      await refreshProjects();
+      return res.project;
+    },
+    [refreshProjects],
+  );
+
+  const setProjectKey = useCallback(
+    async (id: string, encryptedProjectKey: string, projectKeyIv: string) => {
+      const res = await apiFetch<{ project: ProjectRecord }>(`/api/projects/${id}/key`, {
+        method: 'PUT',
+        body: JSON.stringify({ encryptedProjectKey, projectKeyIv }),
       });
       await refreshProjects();
       return res.project;
@@ -70,6 +88,7 @@ export function useProjects() {
     loading,
     refreshProjects,
     createProject,
+    setProjectKey,
     updateProject,
     deleteProject,
     syncProjectAccounts,

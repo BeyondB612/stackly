@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
+import { StorageConflictError } from '@/lib/storage/types';
 
 export interface ApiErrorBody {
   error: {
@@ -36,6 +37,10 @@ export function handleRouteError(err: unknown): NextResponse<ApiErrorBody> {
       first ? `${first.path.join('.') || 'input'}: ${first.message}` : 'Invalid request payload',
       err.flatten(),
     );
+  }
+
+  if (err instanceof StorageConflictError) {
+    return jsonError(409, err.code, err.message);
   }
 
   if (err instanceof SyntaxError) {

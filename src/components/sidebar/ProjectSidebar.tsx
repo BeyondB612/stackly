@@ -1,12 +1,14 @@
 'use client';
 
-import { FolderKanban, Inbox, Layers, Plus } from 'lucide-react';
+import { FolderKanban, Inbox, KeyRound, Layers, Plus } from 'lucide-react';
 import type { ProjectRecord } from '@/lib/storage/types';
 import { cn, getProjectColorStyle } from '@/lib/utils';
 
 export type SidebarView =
   | { kind: 'all' }
   | { kind: 'unassigned' }
+  | { kind: 'kv-all' }
+  | { kind: 'kv-unassigned' }
   | { kind: 'project'; projectId: string };
 
 interface ProjectSidebarProps {
@@ -14,6 +16,8 @@ interface ProjectSidebarProps {
   projects: ProjectRecord[];
   totalAccountCount: number;
   unassignedCount: number;
+  totalSecretCount: number;
+  unassignedSecretCount: number;
   onSelectView: (view: SidebarView) => void;
   onCreateProject: () => void;
 }
@@ -23,6 +27,8 @@ export function ProjectSidebar({
   projects,
   totalAccountCount,
   unassignedCount,
+  totalSecretCount,
+  unassignedSecretCount,
   onSelectView,
   onCreateProject,
 }: ProjectSidebarProps) {
@@ -67,6 +73,48 @@ export function ProjectSidebar({
                 Unassigned
               </span>
               <span className="font-mono text-[11px] text-fg-muted">{unassignedCount}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* KeyVault */}
+        <div>
+          <p className="mb-1.5 px-2 font-mono text-[10px] font-medium uppercase tracking-wider text-fg-subtle">
+            KeyVault
+          </p>
+          <div className="space-y-0.5">
+            <button
+              type="button"
+              onClick={() => onSelectView({ kind: 'kv-all' })}
+              className={cn(
+                'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs transition-colors',
+                view.kind === 'kv-all'
+                  ? 'bg-brand-tint/15 font-medium text-brand'
+                  : 'text-fg-secondary hover:bg-fill hover:text-fg',
+              )}
+            >
+              <span className="flex items-center gap-2 truncate">
+                <KeyRound className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+                All Secrets
+              </span>
+              <span className="font-mono text-[11px] text-fg-muted">{totalSecretCount}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onSelectView({ kind: 'kv-unassigned' })}
+              className={cn(
+                'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs transition-colors',
+                view.kind === 'kv-unassigned'
+                  ? 'bg-brand-tint/15 font-medium text-brand'
+                  : 'text-fg-secondary hover:bg-fill hover:text-fg',
+              )}
+            >
+              <span className="flex items-center gap-2 truncate">
+                <Inbox className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+                Unassigned Secrets
+              </span>
+              <span className="font-mono text-[11px] text-fg-muted">{unassignedSecretCount}</span>
             </button>
           </div>
         </div>

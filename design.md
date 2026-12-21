@@ -389,6 +389,8 @@ SQLITE_PATH=./data/stackly.db
 # Security & VPS deployment controls
 # Secret used for deterministic fake prelogin salts (prevents email enumeration)
 PRELOGIN_SALT_SECRET=
+# Number of trusted reverse proxies in front of Stackly (0 = direct / ignore X-Forwarded-For)
+TRUSTED_PROXY_HOPS=0
 ALLOW_SIGNUP=true
 # Optional: require an invite code during signup on public VPS
 # INVITE_CODE=
@@ -419,3 +421,190 @@ SESSION_TTL_DAYS=7
 3. **Implement Auth & Domain API Routes:** `proxy.ts`, `guardRoute`, `/api/auth/*` (including `prelogin` and `vault-key`), `/api/projects/*`, `/api/accounts/*`, and `/api/accounts/:id/secret`.
 4. **Build Auth Pages, Vault Lock UI & Workbench:** `/login`, `/signup`, `VaultUnlockOverlay`, 3-pane `Workbench`, `ProjectSidebar`, `AccountToolbar`, `AccountList`, `AccountInspector`, `PasswordRevealField` (click-to-decrypt locally + copy + 30s auto-mask), create/edit dialogs, and mobile layout.
 5. **Verify End-to-End:** Run unit/integration tests, typecheck, production build, and smoke-test live server flows (signup, create projects/accounts, confirm DB stores only ciphertext, refresh + unlock vault, click-to-decrypt, dark/light toggle).
+
+---
+
+## 11. KeyVault Feature Design (Zero-Knowledge Azure Key Vault–Style Secrets)
+
+### 11.1 Confirmed Requirements & Scope
+
+| Area | Decision |
+| --- | --- |
+| **Encryption model** | **Zero-knowledge client-side AES-256-GCM** (per-secret `secretKey` wrapped by user DEK for the web portal, and wrapped by each linked project's `projectKey` for the runtime API; **no server master key** stored in DB or `.env`) |
+| **Runtime API auth** | **Project-scoped Zero-Knowledge Bearer tokens** (`Authorization: Bearer stk_kv_<tokenSecret>.<projectKey>`), where only `SHA-256(tokenSecret)` is stored in DB and `<projectKey>` is used in RAM only to decrypt in-flight |
+| **Project & Account linking** | **Many-to-many with Projects** (`project_secrets` join table — a secret can be linked to 0, 1, or multiple projects) and **0 or 1 Resource Account** (`account_id`, nullable) |
+| **Versioning** | **Full immutable version history** (`keyvault_secret_versions`) with Workbench rollback and `?version=N` lookup support |
+| **Runtime API endpoints** | Both **single lookup** (`GET /<project_id>/secrets/<name>` → `{ "name": "<name>", "value": "..." }`) and **batch project fetch** (`GET /<project_id>/secrets` → `{ "secrets": [{ "name": "...", "value": "..." }] }`) |
+
+### 11.2 Zero-Knowledge Key Hierarchy & Encryption Architecture
+
+Stackly KeyVault maintains the **same zero-knowledge guarantee** as Resource Account passwords: neither the database nor `.env` ever holds a decryption key or plaintext secret.
+
+```text
+User Vault Key / DEK (non-extractable CryptoKey in browser memory only)
+  ├── wraps/unwraps ──▶ secretKey (random 256-bit AES-256-GCM key per secret)
+  │                       │
+  │                       └── encrypts/decrypts all immutable versions (v1, v2, ...)
+  │                           (random 12-byte IV, AAD = "<userId>:<secretId>:v<version>")
+  │
+  └── wraps/unwraps ──▶ projectKey (random 256-bit AES-256-GCM key per project)
+                          │
+                          ├── wraps secretKey for each linked secret -> project_secrets.wrapped_secret_key
+                          └── embedded client-side in Project API Token:
+                              Authorization: Bearer stk_kv_<tokenSecret>.<base64url(projectKey)>
+```
+
+- **Create secret without a project:** Browser generates a random 256-bit `secretKey`, encrypts `v1` locally, wraps `secretKey` with the user's DEK, and sends only ciphertext to the server. You can reveal, edit, or rotate versions anytime in the web portal.
+- **Link secret to Project A (and/or Project B) later:** Browser unwraps `secretKey` and each target project's `projectKey` using the user's DEK, wraps `secretKey` with `projectKey`, and stores `{ projectId, wrappedSecretKey, wrappedSecretKeyIv }` in `project_secrets`. **No secret versions need re-encryption.**
+- **Unlink secret from a project:** Server deletes the `project_secrets` row — that project's API tokens immediately lose access.
+- **Web portal click-to-decrypt:** Identical to Resource Account passwords — `POST /api/keyvault/secrets/:id/secret` returns only ciphertext (`encryptedSecretKey`, `secretKeyIv`, `valueCiphertext`, `valueIv`), and the **browser** decrypts locally with the in-memory DEK.
+- **Runtime API decryption (in-memory only):**
+  1. Caller sends `Authorization: Bearer stk_kv_<tokenSecret>.<projectKey>` to `GET /<project_id>/secrets/<name>` (or `GET /<project_id>/secrets`).
+  2. Server hashes `<tokenSecret>` with SHA-256 and verifies it against `keyvault_tokens` for `project_id` (not expired, not revoked).
+  3. Server imports `<projectKey>` from the header in RAM, unwraps `project_secrets.wrapped_secret_key` → `secretKey`, decrypts `value_ciphertext` (verifying AAD = `<userId>:<secretId>:v<version>`), returns JSON with `Cache-Control: no-store`, and immediately discards `<projectKey>` and `secretKey`.
+  4. Revoking a token deletes its `token_hash` row so future calls are rejected at step 2 with `401 Unauthorized`.
+
+### 11.3 Data Model & Schema Additions
+
+1. **`projects` (column additions)**
+   - `encrypted_project_key` `TEXT` (nullable until initialized; base64 AES-256-GCM wrapped 256-bit `projectKey` wrapped by user's DEK)
+   - `project_key_iv` `TEXT` (nullable base64 12-byte IV)
+
+2. **`keyvault_secrets`** (secret metadata, DEK-wrapped `secretKey`, and pointer to active version)
+   - `id` `TEXT PRIMARY KEY` (UUID v4)
+   - `user_id` `TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+   - `account_id` `TEXT REFERENCES resource_accounts(id) ON DELETE SET NULL` (optional 0-or-1 link to a Resource Account; deleting the account preserves the secret)
+   - `name` `TEXT NOT NULL` (URL-safe key, e.g. `RESEND_API_KEY`, validated by `^[A-Za-z0-9._-]{1,128}$`)
+   - `encrypted_secret_key` `TEXT NOT NULL` (base64 AES-256-GCM `secretKey` wrapped by user's DEK)
+   - `secret_key_iv` `TEXT NOT NULL` (base64 12-byte IV)
+   - `description` `TEXT NOT NULL DEFAULT ''`
+   - `environment` `TEXT` (`'prod' | 'staging' | 'dev' | 'personal' | null`)
+   - `tags_json` `TEXT NOT NULL DEFAULT '[]'`
+   - `current_version` `INTEGER NOT NULL DEFAULT 1`
+   - `expires_at` `TEXT` (nullable ISO-8601 UTC; expired secrets return `{ "name": "<name>", "value": "" }` on single lookup and are omitted from batch fetch)
+   - `created_at` `TEXT NOT NULL`
+   - `updated_at` `TEXT NOT NULL`
+   - Indexes: `(user_id, updated_at DESC)`, `(user_id, account_id)`
+
+3. **`keyvault_secret_versions`** (immutable client-encrypted version history)
+   - `id` `TEXT PRIMARY KEY` (UUID v4)
+   - `secret_id` `TEXT NOT NULL REFERENCES keyvault_secrets(id) ON DELETE CASCADE`
+   - `version` `INTEGER NOT NULL` (`1, 2, 3, ...`)
+   - `value_ciphertext` `TEXT NOT NULL` (base64 AES-256-GCM ciphertext + 16-byte auth tag, encrypted in browser with `secretKey`)
+   - `value_iv` `TEXT NOT NULL` (base64 12-byte random IV)
+   - `created_at` `TEXT NOT NULL`
+   - `UNIQUE (secret_id, version)`
+
+4. **`project_secrets`** (many-to-many join table + per-project wrapped `secretKey`)
+   - `project_id` `TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE`
+   - `secret_id` `TEXT NOT NULL REFERENCES keyvault_secrets(id) ON DELETE CASCADE`
+   - `secret_name` `TEXT NOT NULL` (kept in sync transactionally when `keyvault_secrets.name` changes)
+   - `wrapped_secret_key` `TEXT NOT NULL` (base64 AES-256-GCM `secretKey` wrapped by project's `projectKey`)
+   - `wrapped_secret_key_iv` `TEXT NOT NULL` (base64 12-byte IV)
+   - `created_at` `TEXT NOT NULL`
+   - `PRIMARY KEY (project_id, secret_id)`
+   - `UNIQUE (project_id, secret_name)` — guarantees unambiguous lookup for `GET /<project_id>/secrets/<name>` while allowing different projects to each have their own secret with the same name (e.g., `DATABASE_URL`)
+   - Index: `CREATE INDEX idx_project_secrets_secret ON project_secrets(secret_id)`
+
+5. **`keyvault_tokens`** (project-scoped runtime API token hashes — never stores `projectKey`)
+   - `id` `TEXT PRIMARY KEY` (UUID v4)
+   - `user_id` `TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+   - `project_id` `TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE`
+   - `name` `TEXT NOT NULL` (human label, e.g. `"GitHub Actions CI"`, `"Production API"`)
+   - `token_prefix` `TEXT NOT NULL` (first 12 chars for UI identification, e.g. `stk_kv_9f2a1c`)
+   - `token_hash` `TEXT NOT NULL UNIQUE` (SHA-256 hex of `<tokenSecret>` only)
+   - `expires_at` `TEXT` (nullable ISO-8601 UTC)
+   - `last_used_at` `TEXT` (nullable ISO-8601 UTC)
+   - `created_at` `TEXT NOT NULL`
+   - Index: `CREATE INDEX idx_kv_tokens_project ON keyvault_tokens(user_id, project_id)`
+
+### 11.4 API Contract
+
+#### Runtime Secret Lookup API (External Callers)
+| Method | Path | Auth | Behavior |
+| --- | --- | --- | --- |
+| `GET` | `/<project_id>/secrets/<name>` | `Authorization: Bearer stk_kv_<tokenSecret>.<projectKey>` | Validates `SHA-256(tokenSecret)` belongs to `project_id` and is not expired. Supports optional `?version=N` (defaults to `current_version`). If the linked secret exists, is not expired, and the requested version exists, unwraps `secretKey` in RAM with `<projectKey>`, decrypts `value_ciphertext`, and returns `200 { "name": "<name>", "value": "<plaintext>" }`. Otherwise returns `200 { "name": "<name>", "value": "" }`. Returns `401` on missing/invalid/expired/wrong-project token or invalid `<projectKey>`. |
+| `GET` | `/<project_id>/secrets` | `Authorization: Bearer stk_kv_<tokenSecret>.<projectKey>` | Batch endpoint: unwraps and decrypts in RAM all non-expired active secrets linked to `project_id` and returns `200 { "secrets": [{ "name": "<NAME>", "value": "<plaintext>" }] }`. Returns `401` on invalid/missing token. |
+
+- **Route locations:**
+  - `src/app/[projectId]/secrets/[name]/route.ts`
+  - `src/app/[projectId]/secrets/route.ts`
+- **Proxy handling:** `src/proxy.ts` whitelists `/^\/[^/]+\/secrets(?:\/[^/]+)?$/` as bearer-authenticated API routes rather than redirecting to `/login`.
+- **Response headers:** `Cache-Control: no-store`, `Pragma: no-cache`, `Content-Type: application/json`.
+
+#### Workbench Management API (Authenticated Session Cookie — Ciphertext Only)
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/keyvault/secrets` | List user's secrets (metadata + linked `projects` + optional `account` summary; never returns plaintext or ciphertext). Supports `?projectId=`, `?accountId=`, `?unassigned=true`, `?q=`, `?env=`, `?tag=`. |
+| `POST` | `/api/keyvault/secrets` | Create secret with browser-encrypted `v1` (`id`, `name`, `encryptedSecretKey`, `secretKeyIv`, `valueCiphertext`, `valueIv`, `projectLinks?: [{ projectId, wrappedSecretKey, wrappedSecretKeyIv }]`, `accountId?`, `description?`, `environment?`, `tags?`, `expiresAt?`). Returns `409` if `name` collides in any linked project. |
+| `GET` | `/api/keyvault/secrets/:id` | Get single secret metadata, linked projects, optional linked account, `encryptedSecretKey`/`secretKeyIv`, and version history list (`[{ version, createdAt }]` without values). |
+| `PATCH` | `/api/keyvault/secrets/:id` | Update metadata, `accountId`, `projectLinks` (adding/removing wrapped `secretKey` entries), or append a new browser-encrypted version (`valueCiphertext`, `valueIv` → `current_version` increments to `max + 1`). Validates `(project_id, secret_name)` uniqueness transactionally. |
+| `POST` | `/api/keyvault/secrets/:id/secret` | Return `{ encryptedSecretKey, secretKeyIv, version, valueCiphertext, valueIv }` for **client-side decryption** in the browser (accepts optional `{ version?: number }`, `Cache-Control: no-store`, rate-limited, ownership-checked). |
+| `POST` | `/api/keyvault/secrets/:id/rollback` | Browser decrypts historical version locally, re-encrypts as `v(max + 1)` (preserving linear audit history with fresh IV & AAD), and submits `{ valueCiphertext, valueIv }` to advance `current_version`. |
+| `DELETE` | `/api/keyvault/secrets/:id` | Permanently delete secret, its versions, and its `project_secrets` links. |
+| `PUT` | `/api/projects/:id/key` | Store DEK-wrapped `encryptedProjectKey` + `projectKeyIv` when initializing a project's KeyVault key. |
+| `GET` | `/api/projects/:id/tokens` | List API tokens for a project (metadata + `tokenPrefix` + `lastUsedAt`; never returns raw token). |
+| `POST` | `/api/projects/:id/tokens` | Store a newly minted token's `{ name, tokenPrefix, tokenHash, expiresAt? }` (browser generates `<tokenSecret>`, combines it with unwrapped `<projectKey>` into `stk_kv_<tokenSecret>.<projectKey>` shown once, and sends only `tokenHash` to the server). |
+| `DELETE` | `/api/projects/:id/tokens/:tokenId` | Revoke an API token immediately. |
+
+### 11.5 Workbench UI Integration
+
+- **Sidebar Navigation:** Adds a **KEYVAULT** section under **VIEWS** (`All Secrets`, `Unassigned Secrets`) alongside `All Accounts` and `Unassigned`.
+- **Project View Tabs:** Selecting a Project in the sidebar shows a compact segmented switcher in the main header:
+  - **Accounts** (existing dev resource accounts linked to the project)
+  - **KeyVault** (secrets linked to the project + `+ New Secret` button)
+  - **API Tokens** (mint/revoke `stk_kv_...` tokens for `GET /<project_id>/secrets` and `GET /<project_id>/secrets/<name>`)
+- **Account Inspector Cross-Link:** Viewing a Resource Account shows a compact list of linked KeyVault secrets (with click-to-jump or `+ Add Secret` pre-linked to that account).
+- **Secret Inspector Pane:**
+  - Displays `name` (Geist Mono), active `version` badge (`v3`), linked **Projects** pills (multi-select toggle; prompts `VaultUnlockOverlay` if vault is locked), optional linked **Resource Account** selector (0 or 1), `environment`, `tags`, and optional `expiresAt`.
+  - Masked secret value with **Reveal / Hide / Copy** decrypted **locally in the browser** + 30-second auto-mask countdown (matching `PasswordRevealField`).
+  - **Version History Panel:** Lists all immutable versions (`v3 (current)`, `v2`, `v1`) with timestamps, per-version local **Reveal**, and one-click **Rollback to this version**.
+  - **API Endpoint Card** (shown when linked to ≥1 Project): project selector showing `GET https://<origin>/<project_id>/secrets/<NAME>` (and batch URL) with one-click **Copy URL** and **Copy `curl`** snippet.
+
+### 11.6 Directory & Module Additions
+
+```text
+src/
+├── app/
+│   ├── [projectId]/secrets/
+│   │   ├── route.ts                          # Runtime API: GET -> { secrets: [{ name, value }] }
+│   │   └── [name]/route.ts                   # Runtime API: GET -> { name, value } (?version=N)
+│   └── api/
+│       ├── keyvault/secrets/
+│       │   ├── route.ts                      # GET list, POST create (ciphertext only)
+│       │   └── [id]/
+│       │       ├── route.ts                  # GET, PATCH, DELETE
+│       │       ├── secret/route.ts           # POST encrypted payload for browser decrypt
+│       │       └── rollback/route.ts         # POST append rolled-back encrypted version
+│       └── projects/[id]/
+│           ├── key/route.ts                  # PUT store DEK-wrapped projectKey
+│           └── tokens/
+│               ├── route.ts                  # GET list, POST store tokenHash
+│               └── [tokenId]/route.ts        # DELETE revoke
+├── lib/
+│   └── crypto/
+│       ├── keyvault-client.ts                # WebCrypto secretKey/projectKey wrap/unwrap + secret AES-GCM
+│       └── keyvault-server.ts                # Node crypto in-memory unwrap/decrypt using Bearer projectKey + token parsing
+└── components/keyvault/
+    ├── SecretList.tsx
+    ├── SecretInspector.tsx
+    ├── SecretDialog.tsx
+    ├── SecretVersionHistory.tsx
+    └── ProjectTokensPanel.tsx
+```
+
+### 11.7 Testing & Verification Plan for KeyVault
+
+1. **Zero-Knowledge Crypto Unit Tests (`tests/unit/keyvault-crypto.test.ts`):**
+   - Client-side `secretKey` / `projectKey` wrap/unwrap with non-extractable user DEK; browser encrypt ↔ Node server in-memory decrypt interop using Bearer `<projectKey>`; tampered ciphertext/IV/AAD rejection; wrong `<projectKey>` rejection; token format parsing & SHA-256 verification.
+2. **Storage Integration Tests (`tests/integration/storage.test.ts`):**
+   - Secret created unassigned (no project), then linked to 2 projects later without touching `keyvault_secret_versions`; optional 0-or-1 `account_id` (`ON DELETE SET NULL`); `(project_id, secret_name)` uniqueness enforcement; deleting a linked project removes only `project_secrets`; immutable version history & rollback; token creation, hash lookup, `last_used_at` update, and cascade delete on project deletion.
+3. **Runtime API & E2E Tests (`tests/e2e/ui-e2e.mjs`):**
+   - Create an unassigned secret, verify browser click-to-decrypt works with zero plaintext stored in DB, then link it to 2 projects and 1 resource account, rotate (`v1` → `v2`), mint a project API token, and verify:
+     - `GET /<project_id>/secrets/<NAME>` returns `200 { "name": "<NAME>", "value": "<v2>" }` with `Cache-Control: no-store`.
+     - `GET /<project_id>/secrets/<NAME>?version=1` returns `200 { "name": "<NAME>", "value": "<v1>" }`.
+     - `GET /<project_id>/secrets` returns `200 { "secrets": [{ "name": "<NAME>", "value": "<v2>" }] }`.
+     - `GET /<project_id>/secrets/NON_EXISTENT` returns `200 { "name": "NON_EXISTENT", "value": "" }`.
+     - Rollback to `v1` creates `v3` and updates the default runtime response back to `<v1>`.
+     - Missing token, wrong-project token, tampered `<projectKey>`, and revoked token all return `401`.
+

@@ -31,6 +31,8 @@ export async function POST(request: NextRequest) {
       name: body.name,
       description: body.description,
       color: body.color,
+      encryptedProjectKey: body.encryptedProjectKey ?? null,
+      projectKeyIv: body.projectKeyIv ?? null,
     });
 
     return NextResponse.json({ project }, { status: 201 });

@@ -40,15 +40,148 @@ export interface ProjectSummary {
   color: ProjectColorId;
 }
 
+export interface AccountSummary {
+  id: string;
+  name: string;
+  email: string;
+}
+
 export interface ProjectRecord {
   id: string;
   userId: string;
   name: string;
   description: string;
   color: ProjectColorId;
+  encryptedProjectKey: string | null;
+  projectKeyIv: string | null;
   accountCount: number;
+  secretCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export class StorageConflictError extends Error {
+  readonly code: string;
+  constructor(message: string, code = 'CONFLICT') {
+    super(message);
+    this.name = 'StorageConflictError';
+    this.code = code;
+  }
+}
+
+export interface KeyVaultSecretRecord {
+  id: string;
+  userId: string;
+  name: string;
+  description: string;
+  environment: EnvironmentId | null;
+  tags: string[];
+  accountId: string | null;
+  account: AccountSummary | null;
+  projects: ProjectSummary[];
+  currentVersion: number;
+  encryptedSecretKey: string;
+  secretKeyIv: string;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KeyVaultSecretVersionSummary {
+  id: string;
+  version: number;
+  createdAt: string;
+}
+
+export interface KeyVaultSecretDetail extends KeyVaultSecretRecord {
+  versions: KeyVaultSecretVersionSummary[];
+}
+
+export interface KeyVaultSecretEncryptedPayload {
+  secretId: string;
+  version: number;
+  encryptedSecretKey: string;
+  secretKeyIv: string;
+  valueCiphertext: string;
+  valueIv: string;
+  createdAt: string;
+}
+
+export interface ProjectSecretLinkInput {
+  projectId: string;
+  wrappedSecretKey: string;
+  wrappedSecretKeyIv: string;
+}
+
+export interface ListKeyVaultSecretsFilter {
+  projectId?: string;
+  accountId?: string;
+  unassigned?: boolean;
+  q?: string;
+  env?: EnvironmentId;
+  tag?: string;
+}
+
+export interface CreateKeyVaultSecretInput {
+  id: string;
+  userId: string;
+  name: string;
+  description: string;
+  environment: EnvironmentId | null;
+  tags: string[];
+  accountId: string | null;
+  expiresAt: string | null;
+  encryptedSecretKey: string;
+  secretKeyIv: string;
+  valueCiphertext: string;
+  valueIv: string;
+  projectLinks: ProjectSecretLinkInput[];
+}
+
+export interface UpdateKeyVaultSecretInput {
+  name?: string;
+  description?: string;
+  environment?: EnvironmentId | null;
+  tags?: string[];
+  accountId?: string | null;
+  expiresAt?: string | null;
+  valueCiphertext?: string;
+  valueIv?: string;
+  expectedNextVersion?: number;
+  projectLinks?: ProjectSecretLinkInput[];
+}
+
+export interface KeyVaultTokenRecord {
+  id: string;
+  userId: string;
+  projectId: string;
+  name: string;
+  tokenPrefix: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface CreateKeyVaultTokenInput {
+  id: string;
+  userId: string;
+  projectId: string;
+  name: string;
+  tokenPrefix: string;
+  tokenHash: string;
+  expiresAt: string | null;
+}
+
+export interface RuntimeSecretRecord {
+  secretId: string;
+  userId: string;
+  name: string;
+  version: number;
+  wrappedSecretKey: string;
+  wrappedSecretKeyIv: string;
+  valueCiphertext: string;
+  valueIv: string;
+  expiresAt: string | null;
 }
 
 export interface ResourceAccountRecord {
@@ -107,6 +240,8 @@ export interface CreateProjectInput {
   name: string;
   description: string;
   color: ProjectColorId;
+  encryptedProjectKey?: string | null;
+  projectKeyIv?: string | null;
 }
 
 export interface UpdateProjectInput {
@@ -198,6 +333,12 @@ export interface StorageAdapter {
   getProject(userId: string, projectId: string): Promise<(ProjectRecord & { accountIds: string[] }) | null>;
   createProject(input: CreateProjectInput): Promise<ProjectRecord>;
   updateProject(userId: string, projectId: string, input: UpdateProjectInput): Promise<ProjectRecord | null>;
+  setProjectKey(
+    userId: string,
+    projectId: string,
+    encryptedProjectKey: string,
+    projectKeyIv: string,
+  ): Promise<ProjectRecord | null>;
   deleteProject(userId: string, projectId: string): Promise<boolean>;
   syncProjectAccounts(userId: string, projectId: string, accountIds: string[]): Promise<boolean>;
 
@@ -212,4 +353,40 @@ export interface StorageAdapter {
     input: UpdateAccountInput,
   ): Promise<ResourceAccountRecord | null>;
   deleteAccount(userId: string, accountId: string): Promise<boolean>;
+
+  // KeyVault Secrets
+  listKeyVaultSecrets(userId: string, filter?: ListKeyVaultSecretsFilter): Promise<KeyVaultSecretRecord[]>;
+  getKeyVaultSecret(userId: string, secretId: string): Promise<KeyVaultSecretDetail | null>;
+  getKeyVaultSecretPayload(
+    userId: string,
+    secretId: string,
+    version?: number,
+  ): Promise<KeyVaultSecretEncryptedPayload | null>;
+  createKeyVaultSecret(input: CreateKeyVaultSecretInput): Promise<KeyVaultSecretDetail>;
+  updateKeyVaultSecret(
+    userId: string,
+    secretId: string,
+    input: UpdateKeyVaultSecretInput,
+  ): Promise<KeyVaultSecretDetail | null>;
+  appendKeyVaultSecretVersion(
+    userId: string,
+    secretId: string,
+    valueCiphertext: string,
+    valueIv: string,
+    expectedNextVersion?: number,
+  ): Promise<KeyVaultSecretDetail | null>;
+  deleteKeyVaultSecret(userId: string, secretId: string): Promise<boolean>;
+
+  // KeyVault Project API Tokens & Runtime Lookup
+  listProjectTokens(userId: string, projectId: string): Promise<KeyVaultTokenRecord[]>;
+  createProjectToken(input: CreateKeyVaultTokenInput): Promise<KeyVaultTokenRecord>;
+  deleteProjectToken(userId: string, projectId: string, tokenId: string): Promise<boolean>;
+  findProjectTokenByHash(projectId: string, tokenHash: string): Promise<KeyVaultTokenRecord | null>;
+  touchProjectTokenLastUsed(tokenId: string): Promise<void>;
+  getRuntimeSecretByName(
+    projectId: string,
+    name: string,
+    version?: number,
+  ): Promise<RuntimeSecretRecord | null>;
+  listRuntimeSecretsByProject(projectId: string): Promise<RuntimeSecretRecord[]>;
 }

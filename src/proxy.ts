@@ -14,13 +14,16 @@ const PUBLIC_PATHS = new Set([
   '/api/auth/recovery/complete',
 ]);
 
+const KEYVAULT_RUNTIME_PATTERN = /^\/[^/]+\/secrets(?:\/[^/]+)?$/;
+
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/favicon') ||
-    PUBLIC_PATHS.has(pathname)
+    PUBLIC_PATHS.has(pathname) ||
+    KEYVAULT_RUNTIME_PATTERN.test(pathname)
   ) {
     return NextResponse.next();
   }

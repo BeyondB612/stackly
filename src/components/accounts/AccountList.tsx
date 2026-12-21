@@ -1,15 +1,11 @@
 'use client';
 
-import { ExternalLink, Globe, KeyRound, Plus } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, KeyRound, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useVault } from '@/components/vault/vault-context';
+import { useSecretReveal } from '@/hooks/use-secret-reveal';
 import type { ResourceAccountRecord } from '@/lib/storage/types';
-import {
-  cn,
-  extractDomain,
-  formatRelativeDate,
-  getEnvironmentStyle,
-  getProjectColorStyle,
-} from '@/lib/utils';
+import { cn, getEnvironmentStyle } from '@/lib/utils';
 
 interface AccountListProps {
   accounts: ResourceAccountRecord[];
@@ -17,6 +13,95 @@ interface AccountListProps {
   loading: boolean;
   onSelect: (account: ResourceAccountRecord) => void;
   onCreateNew: () => void;
+  onRequestUnlock: (afterUnlock: (vaultKey: CryptoKey) => void) => void;
+}
+
+interface TablePasswordCellProps {
+  account: ResourceAccountRecord;
+  onRequestUnlock: (afterUnlock: (vaultKey: CryptoKey) => void) => void;
+}
+
+function TablePasswordCell({ account, onRequestUnlock }: TablePasswordCellProps) {
+  const { user, vaultKey } = useVault();
+  const { plaintext, loading, copied, error, reveal, hide, copyPassword } = useSecretReveal(
+    account.id,
+    user?.id ?? null,
+  );
+
+  if (!account.hasPassword) {
+    return <span className="font-mono text-[11px] text-fg-subtle">—</span>;
+  }
+
+  function handleToggle(e: React.MouseEvent) {
+    e.stopPropagation();
+    if (plaintext !== null) {
+      hide();
+      return;
+    }
+    if (vaultKey) {
+      void reveal(vaultKey);
+    } else {
+      onRequestUnlock((key) => void reveal(key));
+    }
+  }
+
+  function handleCopy(e: React.MouseEvent) {
+    e.stopPropagation();
+    if (vaultKey) {
+      void copyPassword(vaultKey);
+    } else {
+      onRequestUnlock((key) => void copyPassword(key));
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-1.5 min-w-0" title={error ?? undefined}>
+      {plaintext !== null ? (
+        <code
+          onClick={(e) => e.stopPropagation()}
+          className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-bright select-all"
+          title={plaintext}
+        >
+          {plaintext}
+        </code>
+      ) : (
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px] tracking-wider text-fg-subtle">
+          ••••••••
+        </span>
+      )}
+
+      <div className="flex shrink-0 items-center gap-0.5">
+        <button
+          type="button"
+          disabled={loading}
+          onClick={handleToggle}
+          aria-label={plaintext !== null ? 'Mask password' : 'Show password'}
+          title={plaintext !== null ? 'Mask password' : 'Show password'}
+          className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-subtle transition-colors hover:bg-fill hover:text-fg disabled:opacity-50"
+        >
+          {plaintext !== null ? (
+            <EyeOff className="h-3 w-3" strokeWidth={1.5} />
+          ) : (
+            <Eye className="h-3 w-3" strokeWidth={1.5} />
+          )}
+        </button>
+        <button
+          type="button"
+          disabled={loading}
+          onClick={handleCopy}
+          aria-label="Copy password"
+          title={copied ? 'Copied' : 'Copy password'}
+          className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-subtle transition-colors hover:bg-fill hover:text-fg disabled:opacity-50"
+        >
+          {copied ? (
+            <Check className="h-3 w-3 text-success" strokeWidth={1.75} />
+          ) : (
+            <Copy className="h-3 w-3" strokeWidth={1.5} />
+          )}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function AccountList({
@@ -25,6 +110,7 @@ export function AccountList({
   loading,
   onSelect,
   onCreateNew,
+  onRequestUnlock,
 }: AccountListProps) {
   if (loading && accounts.length === 0) {
     return (
@@ -55,107 +141,118 @@ export function AccountList({
   }
 
   return (
-    <div className="flex-1 overflow-y-auto divide-y divide-hairline">
-      {accounts.map((account) => {
-        const isSelected = account.id === selectedId;
-        const envStyle = getEnvironmentStyle(account.environment);
-        const domain = extractDomain(account.serviceUrl);
+    <div className="flex-1 overflow-auto">
+      <table className="w-full min-w-[520px] table-fixed border-collapse text-left">
+        <thead className="sticky top-0 z-10 border-b border-hairline bg-surface">
+          <tr>
+            <th
+              scope="col"
+              className="w-[26%] py-2 pl-4 pr-3 font-mono text-[10px] font-medium uppercase tracking-wider text-fg-subtle"
+            >
+              Name
+            </th>
+            <th
+              scope="col"
+              className="w-[26%] px-3 py-2 font-mono text-[10px] font-medium uppercase tracking-wider text-fg-subtle"
+            >
+              Email
+            </th>
+            <th
+              scope="col"
+              className="w-[24%] px-3 py-2 font-mono text-[10px] font-medium uppercase tracking-wider text-fg-subtle"
+            >
+              Password
+            </th>
+            <th
+              scope="col"
+              className="w-[24%] py-2 pl-3 pr-4 font-mono text-[10px] font-medium uppercase tracking-wider text-fg-subtle"
+            >
+              Link
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-hairline">
+          {accounts.map((account) => {
+            const isSelected = account.id === selectedId;
+            const envStyle = getEnvironmentStyle(account.environment);
 
-        return (
-          <div
-            key={account.id}
-            role="button"
-            tabIndex={0}
-            onClick={() => onSelect(account)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelect(account);
-              }
-            }}
-            className={cn(
-              'group relative flex cursor-pointer items-start justify-between gap-3 px-4 py-2.5 transition-colors focus:outline-none focus-visible:bg-fill',
-              isSelected
-                ? 'bg-brand-tint/10 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-brand-solid'
-                : 'hover:bg-fill-subtle',
-            )}
-          >
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-xs font-medium text-fg-bright">
-                  {account.name}
-                </span>
-                {envStyle && (
-                  <span
-                    className={cn(
-                      'shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] leading-none',
-                      envStyle.badge,
-                    )}
-                  >
-                    {envStyle.label}
-                  </span>
+            return (
+              <tr
+                key={account.id}
+                tabIndex={0}
+                aria-selected={isSelected}
+                onClick={() => onSelect(account)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelect(account);
+                  }
+                }}
+                className={cn(
+                  'group cursor-pointer transition-colors focus:outline-none focus-visible:bg-fill',
+                  isSelected ? 'bg-brand-tint/10' : 'hover:bg-fill-subtle',
                 )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] text-fg-muted">
-                <span className="truncate">{account.email}</span>
-                {domain && (
-                  <span className="inline-flex items-center gap-1 text-fg-subtle">
-                    <Globe className="h-3 w-3" strokeWidth={1.5} />
-                    {domain}
-                  </span>
-                )}
-              </div>
-
-              {(account.projects.length > 0 || account.tags.length > 0) && (
-                <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                  {account.projects.map((p) => {
-                    const c = getProjectColorStyle(p.color);
-                    return (
+              >
+                <td
+                  className={cn(
+                    'border-l-2 py-2.5 pl-3.5 pr-3 align-middle',
+                    isSelected ? 'border-l-brand-solid' : 'border-l-transparent',
+                  )}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="truncate text-xs font-medium text-fg-bright"
+                      title={account.name}
+                    >
+                      {account.name}
+                    </span>
+                    {envStyle && (
                       <span
-                        key={p.id}
                         className={cn(
-                          'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] leading-none',
-                          c.badge,
+                          'shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] leading-none',
+                          envStyle.badge,
                         )}
                       >
-                        <span className={cn('h-1.5 w-1.5 rounded-full', c.dot)} />
-                        {p.name}
+                        {envStyle.label}
                       </span>
-                    );
-                  })}
-                  {account.tags.slice(0, 3).map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded bg-fill px-1.5 py-0.5 font-mono text-[10px] leading-none text-fg-muted"
-                    >
-                      #{tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
+                    )}
+                  </div>
+                </td>
 
-            <div className="flex shrink-0 flex-col items-end gap-1.5">
-              <span className="font-mono text-[10px] text-fg-subtle">
-                {formatRelativeDate(account.updatedAt)}
-              </span>
-              {account.serviceUrl && (
-                <a
-                  href={account.serviceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  title={`Open ${domain}`}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-subtle opacity-0 transition-opacity hover:bg-fill hover:text-brand group-hover:opacity-100"
-                >
-                  <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
-                </a>
-              )}
-            </div>
-          </div>
-        );
-      })}
+                <td className="px-3 py-2.5 align-middle">
+                  <span
+                    className="block truncate font-mono text-[11px] text-fg-muted"
+                    title={account.email}
+                  >
+                    {account.email}
+                  </span>
+                </td>
+
+                <td className="px-3 py-2.5 align-middle">
+                  <TablePasswordCell account={account} onRequestUnlock={onRequestUnlock} />
+                </td>
+
+                <td className="py-2.5 pl-3 pr-4 align-middle">
+                  {account.serviceUrl ? (
+                    <a
+                      href={account.serviceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      title={account.serviceUrl}
+                      className="block truncate font-mono text-[11px] text-brand underline decoration-brand/50 underline-offset-2 transition-colors hover:text-brand-bright hover:decoration-brand-bright"
+                    >
+                      {account.serviceUrl}
+                    </a>
+                  ) : (
+                    <span className="font-mono text-[11px] text-fg-subtle">—</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

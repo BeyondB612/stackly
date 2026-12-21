@@ -210,7 +210,7 @@ async function run() {
     await page.getByText('Stripe Billing').waitFor({ state: 'hidden' });
     await page.getByText('Cloudflare Primary').first().waitFor();
 
-    await page.locator('aside').getByRole('button', { name: /Unassigned/ }).click();
+    await page.locator('aside').getByRole('button', { name: /^Unassigned(\s+\d+)?$/ }).click();
     await page.getByText('Vercel Sandbox').first().waitFor();
     assert.equal(await page.getByText('Cloudflare Primary').count(), 0);
 
@@ -420,11 +420,148 @@ async function run() {
     await page.getByText('St_Live_9012_!Vault').waitFor();
     console.log('PASS TC-12: Rotate Recovery Code (Old Invalidated, New Works)');
 
+    // ── TC-13: KeyVault — Create Unassigned Secret, Click-to-Decrypt, Link to Projects & Account ──
+    await page.getByRole('button', { name: /All Secrets/i }).click();
+    await page.getByRole('button', { name: /New Secret/i }).first().click();
+    await page.locator('#kv-name').fill('RESEND_API_KEY');
+    await page.locator('#kv-value').fill('re_live_v1_secret_9001');
+    await page.locator('#kv-env').selectOption('prod');
+    await page.locator('#kv-desc').fill('Primary Resend transactional email API key');
+    const resendAccOpt = await page
+      .locator('#kv-account option')
+      .filter({ hasText: 'Resend Production' })
+      .first()
+      .getAttribute('value');
+    if (resendAccOpt) {
+      await page.locator('#kv-account').selectOption(resendAccOpt);
+    }
+    await page.getByRole('button', { name: 'Create Secret' }).click();
+
+    await page.getByText('RESEND_API_KEY').first().waitFor({ timeout: 10_000 });
+    await page.getByText('••••••••••••••••').first().waitFor();
+    await page.getByRole('button', { name: 'Reveal' }).click();
+    await page.getByText('re_live_v1_secret_9001').waitFor();
+    await page.getByRole('button', { name: 'Hide' }).click();
+
+    // Link RESEND_API_KEY to SaaS Billing and Marketing Site via Inspector chips
+    const kvInspector = page.locator('[data-panel-id="stackly-inspector"]');
+    await kvInspector.getByRole('button', { name: 'SaaS Billing' }).click();
+    await kvInspector.getByText(/GET \/.*\/secrets\/RESEND_API_KEY/).waitFor({ timeout: 10_000 });
+    await kvInspector.getByRole('button', { name: 'Marketing Site' }).click();
+    console.log('PASS TC-13: KeyVault Unassigned Create, Click-to-Decrypt & Project Linking');
+
+    // ── TC-14: KeyVault — Rotate Secret (v1->v2), View Historical Version, Rollback (v1->v3) ──
+    await kvInspector.getByRole('button', { name: 'Edit secret' }).click();
+    await page.locator('#kv-value').fill('re_live_v2_rotated_9002');
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await kvInspector.getByText('v2').first().waitFor({ timeout: 10_000 });
+    await kvInspector.getByRole('button', { name: 'Reveal' }).click();
+    await kvInspector.getByText('re_live_v2_rotated_9002').waitFor();
+
+    // View historical v1
+    await kvInspector.getByRole('button', { name: 'View' }).last().click();
+    await kvInspector.getByText('re_live_v1_secret_9001').waitFor();
+
+    // Rollback to v1 -> creates v3
+    await kvInspector.getByRole('button', { name: 'Rollback' }).first().click();
+    await kvInspector.getByText('v3').first().waitFor({ timeout: 10_000 });
+    await kvInspector.getByRole('button', { name: 'Reveal' }).click();
+    await kvInspector.getByText('re_live_v1_secret_9001').waitFor();
+    console.log('PASS TC-14: KeyVault Rotate (v1->v2), Historical View & Rollback (v1->v3)');
+
+    // ── TC-15: KeyVault — Mint Project API Token, Live Runtime API Calls & Revocation ──
+    await page.locator('aside').getByRole('button', { name: /SaaS Billing/i }).click();
+    await page.getByRole('button', { name: /^KeyVault/i }).click();
+    await page.getByText('RESEND_API_KEY').first().waitFor();
+
+    // Create second secret in SaaS Billing for batch API verification
+    await page.getByRole('button', { name: /New Secret/i }).first().click();
+    await page.locator('#kv-name').fill('STRIPE_WEBHOOK_SECRET');
+    await page.locator('#kv-value').fill('whsec_live_778899');
+    await page.getByRole('button', { name: 'Create Secret' }).click();
+    await page.getByText('STRIPE_WEBHOOK_SECRET').first().waitFor({ timeout: 10_000 });
+
+    // Switch to API Tokens tab & mint token
+    await page.getByRole('button', { name: 'API Tokens' }).click();
+    await page.locator('#kv-token-name').fill('e2e-runtime-token');
+    await page.getByRole('button', { name: 'Generate Token' }).click();
+
+    const mintedTokenEl = page.locator('[data-testid="minted-project-token"]');
+    await mintedTokenEl.waitFor({ timeout: 10_000 });
+    const rawBearerToken = (await mintedTokenEl.textContent())?.trim() ?? '';
+    assert.ok(
+      rawBearerToken.startsWith('stk_kv_') && rawBearerToken.includes('.'),
+      `Expected valid zero-knowledge Bearer token, got "${rawBearerToken}"`,
+    );
+
+    // Extract project ID from the tokens panel
+    const projectIdMatch = (await page.locator('body').textContent())?.match(
+      /Project ID:\s*([0-9a-f-]{36})/i,
+    );
+    assert.ok(projectIdMatch?.[1], 'Could not extract project ID from API Tokens panel');
+    const saasProjectId = projectIdMatch[1];
+
+    // 1. Single secret (latest = v3, which was rolled back to v1's value)
+    const singleRes = await fetch(`${BASE}/${saasProjectId}/secrets/RESEND_API_KEY`, {
+      headers: { Authorization: `Bearer ${rawBearerToken}` },
+    });
+    assert.equal(singleRes.status, 200);
+    assert.deepEqual(await singleRes.json(), {
+      name: 'RESEND_API_KEY',
+      value: 're_live_v1_secret_9001',
+    });
+
+    // 2. Historical version (?version=2)
+    const v2Res = await fetch(`${BASE}/${saasProjectId}/secrets/RESEND_API_KEY?version=2`, {
+      headers: { Authorization: `Bearer ${rawBearerToken}` },
+    });
+    assert.equal(v2Res.status, 200);
+    assert.deepEqual(await v2Res.json(), {
+      name: 'RESEND_API_KEY',
+      value: 're_live_v2_rotated_9002',
+    });
+
+    // 3. Missing secret returns 200 with empty value
+    const missingRes = await fetch(`${BASE}/${saasProjectId}/secrets/DOES_NOT_EXIST`, {
+      headers: { Authorization: `Bearer ${rawBearerToken}` },
+    });
+    assert.equal(missingRes.status, 200);
+    assert.deepEqual(await missingRes.json(), {
+      name: 'DOES_NOT_EXIST',
+      value: '',
+    });
+
+    // 4. Batch endpoint returns all project secrets
+    const batchRes = await fetch(`${BASE}/${saasProjectId}/secrets`, {
+      headers: { Authorization: `Bearer ${rawBearerToken}` },
+    });
+    assert.equal(batchRes.status, 200);
+    assert.deepEqual(await batchRes.json(), {
+      secrets: [
+        { name: 'RESEND_API_KEY', value: 're_live_v1_secret_9001' },
+        { name: 'STRIPE_WEBHOOK_SECRET', value: 'whsec_live_778899' },
+      ],
+    });
+
+    // 5. Unauthenticated request returns 401
+    const unauthRes = await fetch(`${BASE}/${saasProjectId}/secrets/RESEND_API_KEY`);
+    assert.equal(unauthRes.status, 401);
+
+    // 6. Revoke token and verify immediate 401
+    await page.getByRole('button', { name: 'Revoke' }).first().click();
+    await page.getByText('No API tokens for this project').waitFor({ timeout: 10_000 });
+
+    const revokedRes = await fetch(`${BASE}/${saasProjectId}/secrets/RESEND_API_KEY`, {
+      headers: { Authorization: `Bearer ${rawBearerToken}` },
+    });
+    assert.equal(revokedRes.status, 401);
+    console.log('PASS TC-15: KeyVault Project API Token, Live Runtime APIs & Revocation');
+
     if (consoleErrors.length > 0) {
       throw new Error(`Browser console/page errors detected:\n${consoleErrors.join('\n')}`);
     }
 
-    console.log('\nALL 12 BROWSER UI TEST CASES PASSED WITH 0 CONSOLE ERRORS');
+    console.log('\nALL 15 BROWSER UI TEST CASES PASSED WITH 0 CONSOLE ERRORS');
   } finally {
     await browser.close();
   }

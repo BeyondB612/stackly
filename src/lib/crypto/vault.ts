@@ -247,7 +247,7 @@ export async function createNewVaultBundle(
   const rawDek = await subtle.generateKey(
     { name: 'AES-GCM', length: 256 },
     true,
-    ['encrypt', 'decrypt'],
+    ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey'],
   );
 
   const vaultKeyIvBytes = randomBytes(12);
@@ -281,7 +281,7 @@ export async function createNewVaultBundle(
     { name: 'AES-GCM', iv: vaultKeyIvBytes },
     { name: 'AES-GCM', length: 256 },
     false,
-    ['encrypt', 'decrypt'],
+    ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey'],
   );
 
   return {
@@ -441,7 +441,7 @@ export async function unwrapVaultKey(
     { name: 'AES-GCM', iv: base64ToBytes(vaultKeyIv) },
     { name: 'AES-GCM', length: 256 },
     extractable,
-    ['encrypt', 'decrypt'],
+    ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey'],
   );
 }
 

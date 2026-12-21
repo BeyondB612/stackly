@@ -13,7 +13,11 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PasswordRevealField } from './PasswordRevealField';
-import type { ProjectRecord, ResourceAccountRecord } from '@/lib/storage/types';
+import type {
+  KeyVaultSecretRecord,
+  ProjectRecord,
+  ResourceAccountRecord,
+} from '@/lib/storage/types';
 import {
   cn,
   extractDomain,
@@ -25,6 +29,8 @@ import {
 interface AccountInspectorProps {
   account: ResourceAccountRecord | null;
   allProjects: ProjectRecord[];
+  linkedSecrets?: KeyVaultSecretRecord[];
+  onSelectSecret?: (secret: KeyVaultSecretRecord) => void;
   onEdit: (account: ResourceAccountRecord) => void;
   onDelete: (account: ResourceAccountRecord) => void;
   onUpdateProjectLinks: (account: ResourceAccountRecord, projectIds: string[]) => Promise<void>;
@@ -35,6 +41,8 @@ interface AccountInspectorProps {
 export function AccountInspector({
   account,
   allProjects,
+  linkedSecrets = [],
+  onSelectSecret,
   onEdit,
   onDelete,
   onUpdateProjectLinks,
@@ -257,6 +265,31 @@ export function AccountInspector({
             </div>
           )}
         </div>
+
+        {/* Linked KeyVault Secrets */}
+        {linkedSecrets.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-fg-subtle">
+              <KeyRound className="h-3 w-3" strokeWidth={1.5} />
+              KeyVault Secrets ({linkedSecrets.length})
+            </div>
+            <div className="space-y-1">
+              {linkedSecrets.map((sec) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => onSelectSecret?.(sec)}
+                  className="flex w-full items-center justify-between gap-2 rounded-md border border-hairline-strong bg-raised px-2.5 py-1.5 text-left text-xs transition-colors hover:border-edge"
+                >
+                  <span className="truncate font-mono text-fg-bright">{sec.name}</span>
+                  <span className="shrink-0 font-mono text-[10px] text-fg-muted">
+                    v{sec.currentVersion}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

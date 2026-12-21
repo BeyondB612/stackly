@@ -128,11 +128,20 @@ export const recoveryCompleteSchema = z.object({
   newRecoveryVaultKeyIv: base64String(12, 32),
 });
 
-export const createProjectSchema = z.object({
-  name: z.string().trim().min(1, 'Project name is required').max(120),
-  description: z.string().trim().max(1000).optional().default(''),
-  color: projectColorSchema.optional().default('blue'),
-});
+export const createProjectSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Project name is required').max(120),
+    description: z.string().trim().max(1000).optional().default(''),
+    color: projectColorSchema.optional().default('blue'),
+    encryptedProjectKey: base64String(16, 512).optional(),
+    projectKeyIv: base64String(12, 32).optional(),
+  })
+  .refine(
+    (data) =>
+      (data.encryptedProjectKey === undefined && data.projectKeyIv === undefined) ||
+      (data.encryptedProjectKey !== undefined && data.projectKeyIv !== undefined),
+    'encryptedProjectKey and projectKeyIv must be provided together',
+  );
 
 export const updateProjectSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
@@ -140,8 +149,82 @@ export const updateProjectSchema = z.object({
   color: projectColorSchema.optional(),
 });
 
+export const setProjectKeySchema = z.object({
+  encryptedProjectKey: base64String(16, 512),
+  projectKeyIv: base64String(12, 32),
+});
+
 export const syncProjectAccountsSchema = z.object({
   accountIds: z.array(z.string().uuid()).max(500),
+});
+
+export const secretNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Secret name is required')
+  .max(128, 'Secret name must be 128 characters or fewer')
+  .regex(
+    /^[A-Za-z0-9._-]+$/,
+    'Secret name may only contain letters, numbers, dots, underscores, and hyphens',
+  );
+
+export const projectSecretLinkSchema = z.object({
+  projectId: z.string().uuid(),
+  wrappedSecretKey: base64String(16, 512),
+  wrappedSecretKeyIv: base64String(12, 32),
+});
+
+const optionalIsoDateSchema = z
+  .union([z.string().datetime({ offset: true }), z.literal(''), z.null()])
+  .transform((val) => (val === '' ? null : val));
+
+export const createKeyVaultSecretSchema = z.object({
+  id: z.string().uuid(),
+  name: secretNameSchema,
+  description: z.string().trim().max(2000).optional().default(''),
+  environment: environmentSchema.nullable().optional().default(null),
+  tags: tagsSchema.optional().default([]),
+  accountId: z.string().uuid().nullable().optional().default(null),
+  expiresAt: optionalIsoDateSchema.optional().default(null),
+  encryptedSecretKey: base64String(16, 512),
+  secretKeyIv: base64String(12, 32),
+  valueCiphertext: base64String(16, 131072),
+  valueIv: base64String(12, 32),
+  projectLinks: z.array(projectSecretLinkSchema).max(100).optional().default([]),
+});
+
+export const updateKeyVaultSecretSchema = z
+  .object({
+    name: secretNameSchema.optional(),
+    description: z.string().trim().max(2000).optional(),
+    environment: environmentSchema.nullable().optional(),
+    tags: tagsSchema.optional(),
+    accountId: z.string().uuid().nullable().optional(),
+    expiresAt: optionalIsoDateSchema.optional(),
+    valueCiphertext: base64String(16, 131072).optional(),
+    valueIv: base64String(12, 32).optional(),
+    expectedNextVersion: z.number().int().min(2).max(100000).optional(),
+    projectLinks: z.array(projectSecretLinkSchema).max(100).optional(),
+  })
+  .refine(
+    (data) =>
+      (data.valueCiphertext === undefined && data.valueIv === undefined) ||
+      (data.valueCiphertext !== undefined && data.valueIv !== undefined),
+    'valueCiphertext and valueIv must be provided together',
+  );
+
+export const rollbackKeyVaultSecretSchema = z.object({
+  targetVersion: z.number().int().min(1).max(100000),
+  valueCiphertext: base64String(16, 131072),
+  valueIv: base64String(12, 32),
+  expectedNextVersion: z.number().int().min(2).max(100000),
+});
+
+export const createProjectTokenSchema = z.object({
+  name: z.string().trim().min(1, 'Token name is required').max(120),
+  tokenPrefix: z.string().trim().min(8).max(32),
+  tokenHash: z.string().regex(/^[0-9a-f]{64}$/, 'tokenHash must be a 64-char hex SHA-256 digest'),
+  expiresAt: optionalIsoDateSchema.optional().default(null),
 });
 
 export const createAccountSchema = z.object({

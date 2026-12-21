@@ -130,3 +130,36 @@ This document defines realistic fake test data (projects and dev resource accoun
   4. Close the dialog, click **Sign out**, and go to `/recover`.
   5. Try recovering with the **old** Recovery Code from `TC-01` → verify it is rejected.
   6. Recover with the **new** rotated Recovery Code and passphrase `final-rotated-passphrase-2026!` → verify redirect to `/`, `Unlocked` status, and `Stripe Billing` still reveals `St_Live_9012_!Vault`.
+
+### TC-13: KeyVault — Create Unassigned Secret, Click-to-Decrypt, Link to Projects & Account
+- **Steps:**
+  1. Click **All Secrets** under the **KeyVault** section in the sidebar.
+  2. Click **New Secret** → create `RESEND_API_KEY` with value `re_live_v1_secret_9001`, linked service account `Resend Production`, environment `prod`, and **no** projects selected (unassigned).
+  3. Verify `RESEND_API_KEY` appears with badge `v1` and `Unassigned`, and sidebar shows `Unassigned Secrets` count `1`.
+  4. In the Secret Inspector, verify value is masked (`••••••••••••••••`), click **Reveal** → verify `re_live_v1_secret_9001` decrypts locally in the browser, then click **Hide**.
+  5. Click `SaaS Billing` and `Marketing Site` project chips in the Inspector to link `RESEND_API_KEY` to both projects (many-to-many).
+- **Expected:**
+  - `Unassigned Secrets` drops to `0`.
+  - Inspector shows the **Runtime API Endpoint** card (`GET /<project_id>/secrets/RESEND_API_KEY`).
+  - Navigating to `SaaS Billing` → **KeyVault** tab displays `RESEND_API_KEY`.
+
+### TC-14: KeyVault — Rotate Secret (`v1`→`v2`), View Historical Version, and Rollback (`v1`→`v3`)
+- **Steps:**
+  1. In `RESEND_API_KEY` Inspector, click **Edit secret**, enter new value `re_live_v2_rotated_9002`, and save.
+  2. Verify badge updates to `v2`, **Reveal** shows `re_live_v2_rotated_9002`, and **Version History** lists `v2 (current)` and `v1`.
+  3. Click **View** on `v1` in Version History → verify historical value `re_live_v1_secret_9001` decrypts locally.
+  4. Click **Rollback** on `v1` (accept confirmation) → verify `v3 (current)` is created and clicking **Reveal** shows `re_live_v1_secret_9001`.
+
+### TC-15: KeyVault — Zero-Knowledge Project API Token, Live Runtime API Calls & Revocation
+- **Steps:**
+  1. Open `SaaS Billing` project → switch to **KeyVault** tab → create a second secret `STRIPE_WEBHOOK_SECRET` with value `whsec_live_778899`.
+  2. Switch to the **API Tokens** tab → enter token name `e2e-runtime-token` → click **Generate Token**.
+  3. Copy the one-time Bearer token (`stk_kv_<tokenSecret>.<projectKey>`) shown in the callout.
+  4. Issue live HTTP requests against the server using the Bearer token:
+     - `GET /<project_id>/secrets/RESEND_API_KEY` → `200 {"name":"RESEND_API_KEY","value":"re_live_v1_secret_9001"}`
+     - `GET /<project_id>/secrets/RESEND_API_KEY?version=2` → `200 {"name":"RESEND_API_KEY","value":"re_live_v2_rotated_9002"}`
+     - `GET /<project_id>/secrets/DOES_NOT_EXIST` → `200 {"name":"DOES_NOT_EXIST","value":""}`
+     - `GET /<project_id>/secrets` → `200 {"secrets":[{"name":"RESEND_API_KEY","value":"re_live_v1_secret_9001"},{"name":"STRIPE_WEBHOOK_SECRET","value":"whsec_live_778899"}]}`
+     - `GET /<project_id>/secrets/RESEND_API_KEY` without Authorization header → `401`
+  5. Click **Revoke** on `e2e-runtime-token` (accept confirmation) → verify `GET /<project_id>/secrets/RESEND_API_KEY` with the revoked token immediately returns `401`.
+

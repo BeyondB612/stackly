@@ -1,7 +1,7 @@
 'use client';
 
 import type { RefObject } from 'react';
-import { Link2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Download, Link2, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { ProjectRecord } from '@/lib/storage/types';
 import {
@@ -25,6 +25,9 @@ interface AccountToolbarProps {
   onEnvChange: (value: EnvironmentId | '') => void;
   onTagChange: (value: string) => void;
   onNewAccount: () => void;
+  onImportAccounts: () => void;
+  onExportAccounts: () => void;
+  exporting?: boolean;
   onEditProject: (project: ProjectRecord) => void;
   onDeleteProject: (project: ProjectRecord) => void;
   onLinkAccounts: (project: ProjectRecord) => void;
@@ -43,6 +46,9 @@ export function AccountToolbar({
   onEnvChange,
   onTagChange,
   onNewAccount,
+  onImportAccounts,
+  onExportAccounts,
+  exporting = false,
   onEditProject,
   onDeleteProject,
   onLinkAccounts,
@@ -108,6 +114,19 @@ export function AccountToolbar({
               </Button>
             </>
           )}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={exporting || accountCount === 0}
+            onClick={onExportAccounts}
+          >
+            <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
+            {exporting ? 'Exporting...' : 'Export'}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={onImportAccounts}>
+            <Upload className="h-3.5 w-3.5" strokeWidth={1.5} />
+            Import
+          </Button>
           <Button variant="primary" size="sm" onClick={onNewAccount}>
             <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
             New Account
